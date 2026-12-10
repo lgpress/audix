@@ -116,6 +116,28 @@
     controls.target.set(0, 1.4, 0);
     controls.update();
 
+    // Skybox & HDRI-style environment lighting from ./assets/sky.jpg
+    const pmremGenerator = new THREE.PMREMGenerator(renderer);
+    pmremGenerator.compileEquirectangularShader();
+
+    new THREE.TextureLoader().load(
+      './assets/sky.jpg',
+      (texture) => {
+        texture.mapping = THREE.EquirectangularReflectionMapping;
+        texture.colorSpace = THREE.SRGBColorSpace;
+
+        const envMap = pmremGenerator.fromEquirectangular(texture).texture;
+        scene.background = texture;
+        scene.environment = envMap;
+
+        pmremGenerator.dispose();
+      },
+      undefined,
+      (err) => {
+        console.warn('Failed to load ./assets/sky.jpg:', err);
+      }
+    );
+
     // Lighting
     const hemiLight = new THREE.HemisphereLight(0xffffff, 0x2a2f3d, 1.2);
     hemiLight.position.set(0, 20, 0);
