@@ -164,6 +164,50 @@
     grid.position.y = 0;
     scene.add(grid);
 
+    // Floating sprite particles (webgl_points_sprites pattern)
+    const SPRITE_FILES = [
+      'sprite1.png',
+      'sprite2.png',
+      'sprite3.png',
+      'sprite4.png',
+      'sprite5.png',
+    ];
+    const SPRITE_SIZES = [0.65, 0.9, 1.2, 0.75, 1.05];
+    const PARTICLES_PER_SPRITE = 60;
+    const particleGroups = [];
+
+    const spriteTextureLoader = new THREE.TextureLoader();
+    SPRITE_FILES.forEach((file, idx) => {
+      const texture = spriteTextureLoader.load(`./assets/${file}`);
+      texture.colorSpace = THREE.SRGBColorSpace;
+
+      const positions = [];
+      for (let i = 0; i < PARTICLES_PER_SPRITE; i++) {
+        positions.push(
+          THREE.MathUtils.randFloatSpread(44),
+          THREE.MathUtils.randFloat(-4, 22),
+          THREE.MathUtils.randFloatSpread(44)
+        );
+      }
+
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+
+      const material = new THREE.PointsMaterial({
+        size: SPRITE_SIZES[idx],
+        map: texture,
+        transparent: true,
+        depthWrite: false,
+        sizeAttenuation: true,
+      });
+
+      const points = new THREE.Points(geometry, material);
+      points.userData.driftSpeed = 0.015 + idx * 0.006;
+      points.userData.bobPhase = idx * 1.3;
+      scene.add(points);
+      particleGroups.push(points);
+    });
+
     // State for interactive objects 1..5
     const interactiveRoots = [];
     const objectData = new Map(); // Object3D -> { obj, name, originalY, height, minY, maxY, returnSpeed, ... }
@@ -488,6 +532,13 @@
 
       if (!draggedObject && !anyReturning && interactiveRoots.length > 0) {
         statusEl.textContent = `Ready (${interactiveRoots.length} objects)`;
+      }
+
+      const elapsed = clock.elapsedTime;
+      for (let i = 0; i < particleGroups.length; i++) {
+        const points = particleGroups[i];
+        points.rotation.y = elapsed * points.userData.driftSpeed * (i % 2 === 0 ? 1 : -1);
+        points.position.y = Math.sin(elapsed * 0.35 + points.userData.bobPhase) * 0.6;
       }
 
       controls.update();
