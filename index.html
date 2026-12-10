@@ -274,10 +274,18 @@
             continue;
           }
 
+          const morphTargets = [];
           obj.traverse((child) => {
             if (child.isMesh) {
               child.castShadow = true;
               child.receiveShadow = true;
+              if (child.morphTargetInfluences && child.morphTargetInfluences.length > 0) {
+                const idx =
+                  child.morphTargetDictionary && 'Key 1' in child.morphTargetDictionary
+                    ? child.morphTargetDictionary['Key 1']
+                    : 0;
+                morphTargets.push({ mesh: child, index: idx });
+              }
             }
           });
 
@@ -295,9 +303,11 @@
             name,
             originalY,
             height,
+            halfRange,
             minY: originalY - halfRange,
             maxY: originalY + halfRange,
             returnSpeed: height * RETURN_SPEED_MULTIPLIER,
+            morphTargets,
             source: null,
             gainNode: null,
             releaseDistance: 0,
@@ -393,6 +403,7 @@
             meta.maxY
           );
           draggedObject.position.y = nextY;
+          updateMorphTargets(meta);
         }
         return;
       }
@@ -431,6 +442,18 @@
       renderer.setSize(window.innerWidth, window.innerHeight);
     });
 
+    function updateMorphTargets(meta) {
+      if (!meta.morphTargets || meta.morphTargets.length === 0) return;
+      const weight = THREE.MathUtils.clamp(
+        Math.abs(meta.obj.position.y - meta.originalY) / meta.halfRange,
+        0,
+        1
+      );
+      for (const entry of meta.morphTargets) {
+        entry.mesh.morphTargetInfluences[entry.index] = weight;
+      }
+    }
+
     // Animation loop
     const clock = new THREE.Clock();
 
@@ -447,9 +470,11 @@
           const step = meta.returnSpeed * dt;
           if (Math.abs(diff) <= step) {
             obj.position.y = meta.originalY;
+            updateMorphTargets(meta);
             stopObjectAudio(meta);
           } else {
             obj.position.y += Math.sign(diff) * step;
+            updateMorphTargets(meta);
             if (meta.gainNode && meta.releaseDistance > 1e-5) {
               const remaining = Math.abs(meta.originalY - obj.position.y);
               const ratio = THREE.MathUtils.clamp(remaining / meta.releaseDistance, 0, 1);
