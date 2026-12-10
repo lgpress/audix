@@ -144,7 +144,97 @@
 
     // State for interactive objects 1..5
     const interactiveRoots = [];
-    const objectData = new Map(); // Object3D -> { name, originalY, height, minY, maxY, returnSpeed }
+    const objectData = new Map(); // Object3D -> { obj, name, originalY, height, minY, maxY, returnSpeed, ... }
+
+    // Web Audio setup for ./assets/1.mp3 .. ./assets/5.mp3
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    let audioCtx = null;
+    const audioBuffers = new Map();
+    const audioPromises = new Map();
+
+    function getAudioContext() {
+      if (!audioCtx) {
+        audioCtx = new AudioCtx();
+      }
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(() => {});
+      }
+      return audioCtx;
+    }
+
+    function loadAudioBuffer(name) {
+      if (audioBuffers.has(name)) return Promise.resolve(audioBuffers.get(name));
+      if (audioPromises.has(name)) return audioPromises.get(name);
+
+      const promise = fetch(`./assets/${name}.mp3`)
+        .then((res) => {
+          if (!res.ok) throw new Error(`HTTP ${res.status} for assets/${name}.mp3`);
+          return res.arrayBuffer();
+        })
+        .then((buf) => getAudioContext().decodeAudioData(buf))
+        .then((decoded) => {
+          audioBuffers.set(name, decoded);
+          return decoded;
+        })
+        .catch((err) => {
+          console.warn(`Failed to load assets/${name}.mp3:`, err);
+          return null;
+        });
+
+      audioPromises.set(name, promise);
+      return promise;
+    }
+
+    function startObjectAudio(meta) {
+      const ctx = getAudioContext();
+      meta.releaseDistance = 0;
+      meta.releaseGain = 1;
+
+      if (meta.source && meta.gainNode) {
+        meta.gainNode.gain.setTargetAtTime(1.0, ctx.currentTime, 0.015);
+        return;
+      }
+
+      const playBuffer = (buffer) => {
+        if (!buffer || draggedObject !== meta.obj) return;
+        const source = ctx.createBufferSource();
+        source.buffer = buffer;
+        source.loop = true;
+
+        const gainNode = ctx.createGain();
+        gainNode.gain.setValueAtTime(1.0, ctx.currentTime);
+
+        source.connect(gainNode);
+        gainNode.connect(ctx.destination);
+        source.start(0);
+
+        meta.source = source;
+        meta.gainNode = gainNode;
+      };
+
+      const cached = audioBuffers.get(meta.name);
+      if (cached) {
+        playBuffer(cached);
+      } else {
+        loadAudioBuffer(meta.name).then(playBuffer);
+      }
+    }
+
+    function stopObjectAudio(meta) {
+      if (meta.source) {
+        try {
+          meta.source.stop();
+        } catch (_) {}
+        meta.source.disconnect();
+        meta.source = null;
+      }
+      if (meta.gainNode) {
+        meta.gainNode.disconnect();
+        meta.gainNode = null;
+      }
+      meta.releaseDistance = 0;
+      meta.releaseGain = 0;
+    }
 
     // Load audix.glb
     const loader = new GLTFLoader();
@@ -179,13 +269,19 @@
 
           interactiveRoots.push(obj);
           objectData.set(obj, {
+            obj,
             name,
             originalY,
             height,
             minY: originalY - halfRange,
             maxY: originalY + halfRange,
             returnSpeed: height * RETURN_SPEED_MULTIPLIER,
+            source: null,
+            gainNode: null,
+            releaseDistance: 0,
+            releaseGain: 0,
           });
+          loadAudioBuffer(name);
         }
 
         statusEl.textContent = `Loaded audix.glb (${interactiveRoots.length} interactive objects)`;
@@ -257,6 +353,7 @@
       dragStartObjY = draggedObject.position.y;
 
       const meta = objectData.get(draggedObject);
+      startObjectAudio(meta);
       statusEl.textContent = `Dragging object ${meta.name}`;
     });
 
@@ -287,6 +384,14 @@
       if (!draggedObject) return;
       if (event.pointerId !== undefined && renderer.domElement.hasPointerCapture(event.pointerId)) {
         renderer.domElement.releasePointerCapture(event.pointerId);
+      }
+      const meta = objectData.get(draggedObject);
+      const dist = Math.abs(draggedObject.position.y - meta.originalY);
+      if (dist <= 1e-5) {
+        stopObjectAudio(meta);
+      } else {
+        meta.releaseDistance = dist;
+        meta.releaseGain = meta.gainNode ? meta.gainNode.gain.value : 1.0;
       }
       draggedObject = null;
       controls.enabled = true;
@@ -320,9 +425,17 @@
           const step = meta.returnSpeed * dt;
           if (Math.abs(diff) <= step) {
             obj.position.y = meta.originalY;
+            stopObjectAudio(meta);
           } else {
             obj.position.y += Math.sign(diff) * step;
+            if (meta.gainNode && meta.releaseDistance > 1e-5) {
+              const remaining = Math.abs(meta.originalY - obj.position.y);
+              const ratio = THREE.MathUtils.clamp(remaining / meta.releaseDistance, 0, 1);
+              meta.gainNode.gain.setValueAtTime(meta.releaseGain * ratio, getAudioContext().currentTime);
+            }
           }
+        } else if (meta.source) {
+          stopObjectAudio(meta);
         }
       }
 
