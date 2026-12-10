@@ -85,6 +85,8 @@
     const RETURN_SPEED_MULTIPLIER = 0.2;
     // Y-axis rotation speed (radians/sec) while dragging.
     const DRAG_ROTATE_SPEED = 1.5;
+    // Opposite, slightly faster Y-axis rotation speed (radians/sec) while returning.
+    const RETURN_ROTATE_SPEED = -2.0;
 
     const container = document.getElementById('canvas-container');
     const statusEl = document.getElementById('status');
@@ -523,6 +525,7 @@
             stopObjectAudio(meta);
           } else {
             obj.position.y += Math.sign(diff) * step;
+            obj.rotation.y += RETURN_ROTATE_SPEED * dt;
             updateMorphTargets(meta);
             if (meta.gainNode && meta.releaseDistance > 1e-5) {
               const remaining = Math.abs(meta.originalY - obj.position.y);
