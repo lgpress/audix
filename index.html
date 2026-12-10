@@ -326,6 +326,19 @@
             if (child.isMesh) {
               child.castShadow = true;
               child.receiveShadow = true;
+
+              const materials = Array.isArray(child.material)
+                ? child.material
+                : [child.material];
+              for (const mat of materials) {
+                if (!mat) continue;
+                mat.wireframe = true;
+                mat.transparent = false;
+                mat.opacity = 1.0;
+                mat.depthWrite = true;
+                mat.needsUpdate = true;
+              }
+
               if (child.morphTargetInfluences && child.morphTargetInfluences.length > 0) {
                 const idx =
                   child.morphTargetDictionary && 'Key 1' in child.morphTargetDictionary
