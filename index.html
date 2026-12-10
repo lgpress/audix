@@ -305,19 +305,6 @@
       meta.releaseGain = 0;
     }
 
-    // 4-step cel-shading gradient map for MeshToonMaterial
-    const toonGradientData = new Uint8Array([
-      60, 60, 60, 255,
-      130, 130, 130, 255,
-      200, 200, 200, 255,
-      255, 255, 255, 255,
-    ]);
-    const toonGradientMap = new THREE.DataTexture(toonGradientData, 4, 1, THREE.RGBAFormat);
-    toonGradientMap.minFilter = THREE.NearestFilter;
-    toonGradientMap.magFilter = THREE.NearestFilter;
-    toonGradientMap.generateMipmaps = false;
-    toonGradientMap.needsUpdate = true;
-
     // Load audix.glb
     const loader = new GLTFLoader();
     loader.load(
@@ -339,22 +326,6 @@
             if (child.isMesh) {
               child.castShadow = true;
               child.receiveShadow = true;
-
-              const srcMat = child.material;
-              if (srcMat) {
-                const toonMat = new THREE.MeshToonMaterial({
-                  color: srcMat.color ? srcMat.color.clone() : new THREE.Color(0xffffff),
-                  map: srcMat.map || null,
-                  emissive: srcMat.emissive ? srcMat.emissive.clone() : new THREE.Color(0x000000),
-                  emissiveMap: srcMat.emissiveMap || null,
-                  transparent: Boolean(srcMat.transparent),
-                  opacity: srcMat.opacity !== undefined ? srcMat.opacity : 1.0,
-                  side: srcMat.side !== undefined ? srcMat.side : THREE.FrontSide,
-                  gradientMap: toonGradientMap,
-                });
-                child.material = toonMat;
-              }
-
               if (child.morphTargetInfluences && child.morphTargetInfluences.length > 0) {
                 const idx =
                   child.morphTargetDictionary && 'Key 1' in child.morphTargetDictionary
