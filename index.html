@@ -93,6 +93,7 @@
 
     // Scene, Camera, Renderer
     const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xdcdcdc);
 
     const camera = new THREE.PerspectiveCamera(
       45,
@@ -130,9 +131,9 @@
         texture.colorSpace = THREE.SRGBColorSpace;
 
         const envMap = pmremGenerator.fromEquirectangular(texture).texture;
-        scene.background = texture;
         scene.environment = envMap;
 
+        texture.dispose();
         pmremGenerator.dispose();
       },
       undefined,
