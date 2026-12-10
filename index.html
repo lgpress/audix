@@ -70,7 +70,7 @@
   <div id="hud">
     <strong>Audix Interactive Scene</strong>
     Click and drag objects 1–5 up or down (Y-axis).<br />
-    Release to return at 1&times; object height / sec. Drag empty space to orbit.
+    Release to return at 0.2&times; object height / sec. Drag empty space to orbit.
   </div>
   <div id="status">Loading audix.glb…</div>
 
@@ -83,7 +83,7 @@
     // Total travel distance is 5x object height (±2.5x from original Y).
     const HALF_TRAVEL_MULTIPLIER = 2.5;
     // Return speed in multiples of object height per second.
-    const RETURN_SPEED_MULTIPLIER = 1.0;
+    const RETURN_SPEED_MULTIPLIER = 0.2;
 
     const container = document.getElementById('canvas-container');
     const statusEl = document.getElementById('status');
