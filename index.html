@@ -84,6 +84,8 @@
     const HALF_TRAVEL_MULTIPLIER = 2.5;
     // Return speed in multiples of object height per second.
     const RETURN_SPEED_MULTIPLIER = 0.2;
+    // Y-axis rotation speed (radians/sec) while dragging.
+    const DRAG_ROTATE_SPEED = 1.5;
 
     const container = document.getElementById('canvas-container');
     const statusEl = document.getElementById('status');
@@ -504,6 +506,10 @@
     function animate() {
       requestAnimationFrame(animate);
       const dt = Math.min(clock.getDelta(), 0.1);
+
+      if (draggedObject) {
+        draggedObject.rotation.y += DRAG_ROTATE_SPEED * dt;
+      }
 
       let anyReturning = false;
       for (const [obj, meta] of objectData.entries()) {
