@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Audix 3D Interactive Viewer</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #11141a;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: #e5e7eb;
+    }
+    #canvas-container {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    #hud {
+      position: fixed;
+      top: 16px;
+      left: 16px;
+      padding: 10px 14px;
+      background: rgba(17, 20, 26, 0.78);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 10px;
+      backdrop-filter: blur(8px);
+      font-size: 13px;
+      line-height: 1.45;
+      pointer-events: none;
+      user-select: none;
+    }
+    #hud strong {
+      color: #ffffff;
+      display: block;
+      margin-bottom: 2px;
+    }
+    #status {
+      position: fixed;
+      bottom: 16px;
+      left: 16px;
+      padding: 6px 12px;
+      background: rgba(17, 20, 26, 0.78);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 8px;
+      font-size: 12px;
+      color: #9ca3af;
+      pointer-events: none;
+      user-select: none;
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="canvas-container"></div>
+  <div id="hud">
+    <strong>Audix Interactive Scene</strong>
+    Click and drag objects 1–5 up or down (Y-axis).<br />
+    Release to return at 1&times; object height / sec. Drag empty space to orbit.
+  </div>
+  <div id="status">Loading audix.glb…</div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+    const TARGET_NAMES = ['1', '2', '3', '4', '5'];
+    // Total travel distance is 5x object height (±2.5x from original Y).
+    const HALF_TRAVEL_MULTIPLIER = 2.5;
+    // Return speed in multiples of object height per second.
+    const RETURN_SPEED_MULTIPLIER = 1.0;
+
+    const container = document.getElementById('canvas-container');
+    const statusEl = document.getElementById('status');
+
+    // Scene, Camera, Renderer
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x11141a);
+
+    const camera = new THREE.PerspectiveCamera(
+      45,
+      window.innerWidth / window.innerHeight,
+      0.1,
+      200
+    );
+    camera.position.set(0, 6, 20);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.1;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    container.appendChild(renderer.domElement);
+
+    // OrbitControls (disabled while dragging an object)
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.08;
+    controls.target.set(0, 1.4, 0);
+    controls.update();
+
+    // Lighting
+    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x2a2f3d, 1.2);
+    hemiLight.position.set(0, 20, 0);
+    scene.add(hemiLight);
+
+    const keyLight = new THREE.DirectionalLight(0xffffff, 2.2);
+    keyLight.position.set(8, 16, 12);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.set(2048, 2048);
+    keyLight.shadow.camera.near = 1;
+    keyLight.shadow.camera.far = 50;
+    keyLight.shadow.camera.left = -15;
+    keyLight.shadow.camera.right = 15;
+    keyLight.shadow.camera.top = 15;
+    keyLight.shadow.camera.bottom = -15;
+    scene.add(keyLight);
+
+    const fillLight = new THREE.DirectionalLight(0x9bb8ff, 0.8);
+    fillLight.position.set(-10, 6, -10);
+    scene.add(fillLight);
+
+    // Subtle reference grid
+    const grid = new THREE.GridHelper(30, 30, 0x2d3442, 0x1e232e);
+    grid.position.y = 0;
+    scene.add(grid);
+
+    // State for interactive objects 1..5
+    const interactiveRoots = [];
+    const objectData = new Map(); // Object3D -> { name, originalY, height, minY, maxY, returnSpeed }
+
+    // Load audix.glb
+    const loader = new GLTFLoader();
+    loader.load(
+      './audix.glb',
+      (gltf) => {
+        const model = gltf.scene;
+        scene.add(model);
+        model.updateMatrixWorld(true);
+
+        for (const name of TARGET_NAMES) {
+          const obj = model.getObjectByName(name);
+          if (!obj) {
+            console.warn(`Object "${name}" not found in audix.glb`);
+            continue;
+          }
+
+          obj.traverse((child) => {
+            if (child.isMesh) {
+              child.castShadow = true;
+              child.receiveShadow = true;
+            }
+          });
+
+          const box = new THREE.Box3().setFromObject(obj);
+          const size = new THREE.Vector3();
+          box.getSize(size);
+
+          const height = size.y > 0 ? size.y : 1;
+          const originalY = obj.position.y;
+          const halfRange = height * HALF_TRAVEL_MULTIPLIER;
+
+          interactiveRoots.push(obj);
+          objectData.set(obj, {
+            name,
+            originalY,
+            height,
+            minY: originalY - halfRange,
+            maxY: originalY + halfRange,
+            returnSpeed: height * RETURN_SPEED_MULTIPLIER,
+          });
+        }
+
+        statusEl.textContent = `Loaded audix.glb (${interactiveRoots.length} interactive objects)`;
+      },
+      undefined,
+      (err) => {
+        console.error('Error loading audix.glb:', err);
+        statusEl.textContent = 'Error loading audix.glb (serve over HTTP/HTTPS, not file://).';
+      }
+    );
+
+    // Raycasting & Y-axis dragging
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    const dragPlane = new THREE.Plane();
+    const planeIntersect = new THREE.Vector3();
+    const camDir = new THREE.Vector3();
+
+    let draggedObject = null;
+    let dragStartHitY = 0;
+    let dragStartObjY = 0;
+
+    function updatePointer(event) {
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+    }
+
+    function findInteractiveRoot(object) {
+      let curr = object;
+      while (curr) {
+        if (objectData.has(curr)) return curr;
+        curr = curr.parent;
+      }
+      return null;
+    }
+
+    renderer.domElement.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0) return;
+      updatePointer(event);
+      raycaster.setFromCamera(pointer, camera);
+
+      const hits = raycaster.intersectObjects(interactiveRoots, true);
+      if (hits.length === 0) return;
+
+      const root = findInteractiveRoot(hits[0].object);
+      if (!root) return;
+
+      draggedObject = root;
+      controls.enabled = false;
+      renderer.domElement.setPointerCapture(event.pointerId);
+      renderer.domElement.style.cursor = 'grabbing';
+
+      // Vertical plane facing the camera horizontally through the hit point
+      camera.getWorldDirection(camDir);
+      camDir.y = 0;
+      if (camDir.lengthSq() < 1e-6) {
+        camDir.set(0, 0, 1);
+      } else {
+        camDir.normalize();
+      }
+      dragPlane.setFromNormalAndCoplanarPoint(camDir, hits[0].point);
+
+      if (raycaster.ray.intersectPlane(dragPlane, planeIntersect)) {
+        dragStartHitY = planeIntersect.y;
+      } else {
+        dragStartHitY = hits[0].point.y;
+      }
+      dragStartObjY = draggedObject.position.y;
+
+      const meta = objectData.get(draggedObject);
+      statusEl.textContent = `Dragging object ${meta.name}`;
+    });
+
+    renderer.domElement.addEventListener('pointermove', (event) => {
+      updatePointer(event);
+      raycaster.setFromCamera(pointer, camera);
+
+      if (draggedObject) {
+        if (raycaster.ray.intersectPlane(dragPlane, planeIntersect)) {
+          const meta = objectData.get(draggedObject);
+          const deltaY = planeIntersect.y - dragStartHitY;
+          const nextY = THREE.MathUtils.clamp(
+            dragStartObjY + deltaY,
+            meta.minY,
+            meta.maxY
+          );
+          draggedObject.position.y = nextY;
+        }
+        return;
+      }
+
+      // Hover cursor feedback
+      const hits = raycaster.intersectObjects(interactiveRoots, true);
+      renderer.domElement.style.cursor = hits.length > 0 ? 'grab' : 'default';
+    });
+
+    function endDrag(event) {
+      if (!draggedObject) return;
+      if (event.pointerId !== undefined && renderer.domElement.hasPointerCapture(event.pointerId)) {
+        renderer.domElement.releasePointerCapture(event.pointerId);
+      }
+      draggedObject = null;
+      controls.enabled = true;
+      renderer.domElement.style.cursor = 'default';
+      statusEl.textContent = 'Returning to original position…';
+    }
+
+    renderer.domElement.addEventListener('pointerup', endDrag);
+    renderer.domElement.addEventListener('pointercancel', endDrag);
+
+    // Resize handling
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // Animation loop
+    const clock = new THREE.Clock();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.1);
+
+      let anyReturning = false;
+      for (const [obj, meta] of objectData.entries()) {
+        if (obj === draggedObject) continue;
+        const diff = meta.originalY - obj.position.y;
+        if (Math.abs(diff) > 1e-5) {
+          anyReturning = true;
+          const step = meta.returnSpeed * dt;
+          if (Math.abs(diff) <= step) {
+            obj.position.y = meta.originalY;
+          } else {
+            obj.position.y += Math.sign(diff) * step;
+          }
+        }
+      }
+
+      if (!draggedObject && !anyReturning && interactiveRoots.length > 0) {
+        statusEl.textContent = `Ready (${interactiveRoots.length} objects)`;
+      }
+
+      controls.update();
+      renderer.render(scene, camera);
+    }
+
+    animate();
+  </script>
+</body>
+</html>
